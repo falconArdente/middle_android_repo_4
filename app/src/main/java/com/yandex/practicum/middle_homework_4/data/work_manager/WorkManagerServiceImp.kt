@@ -22,14 +22,14 @@ import java.util.concurrent.TimeUnit
 class WorkManagerServiceImp(
     private val context: Context,
     private val settingsRepository: SettingsRepository,
-    private val scope: CoroutineScope = CoroutineScope(Job() + Dispatchers.IO)
+    scope: CoroutineScope = CoroutineScope(Job() + Dispatchers.IO)
 ) : WorkManagerService {
-    private var period:Long = DEFAULT_REFRESH_PERIOD
+    private var period: Long = DEFAULT_REFRESH_PERIOD
     private var delayed: Long = FIST_LAUNCH_DELAY
 
     init {
         scope.launch {
-            settingsRepository.state.collect{ setting ->
+            settingsRepository.state.collect { setting ->
                 period = setting.periodic
                 delayed = setting.delayed
                 Log.i(TAG, "DataStoreService get data : period = $period | delayed $delayed")
@@ -38,17 +38,32 @@ class WorkManagerServiceImp(
         }
     }
 
+    /**
+     * Ограничение по наличию интернет соединения
+     */
     private fun createConstraints(): Constraints {
-        // Реализуйте метод, возвращающий Constraints
-        // В условиях укажите необходимость наличия интернет соединения.
+        return Constraints.Builder()
+            .setRequiredNetworkType(networkType = NetworkType.CONNECTED)
+            .build()
     }
 
+    /**
+     * Создает длящийся запрос с повторными вызовами и ограничением на наличие интернет-соединения
+     * @param repeat Интервал запуска задачи (в минутах)
+     * @param delayed Отсрочка запуска задачи в (секундах)
+     */
     private fun createRequest(repeat: Long, delayed: Long): PeriodicWorkRequest {
         val networkConstraints = createConstraints()
-        // Допишите реализацию метода и верните WorkRequest на периодическую задачу для RefreshWorker
-        // Интервал запуска задачи (в минутах)  = repeat.
-        // Отсрочка запуска задачи в (секундах) = delayed.
-        // Не забудьте в билдере указать constraints.
+        return PeriodicWorkRequestBuilder<RefreshWorker>(
+            repeatInterval = repeat,
+            repeatIntervalTimeUnit = TimeUnit.MINUTES,
+        )
+            .setConstraints(networkConstraints)
+            .setInitialDelay(
+                duration = delayed,
+                timeUnit = TimeUnit.SECONDS,
+            )
+            .build()
     }
 
     override fun launchRefreshWork() {
@@ -64,7 +79,6 @@ class WorkManagerServiceImp(
     override fun cancelRefreshWork() {
         WorkManager.getInstance(context).cancelUniqueWork(uniqueWorkName = REFRESH_WORK_NAME)
     }
-
 
     companion object {
         const val REFRESH_WORK_NAME = "Refresh work"
